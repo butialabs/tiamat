@@ -1,0 +1,42 @@
+@import "tailwindcss";
+@source "../templates";
+@source "../static/app.js";
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+    accent-color: var(--color-amber-600);
+    caret-color: var(--color-amber-700);
+    scrollbar-color: var(--color-stone-300) transparent;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      caret-color: var(--color-amber-400);
+      scrollbar-color: var(--color-stone-700) transparent;
+    }
+  }
+  ::selection { background: var(--color-amber-200); color: var(--color-stone-950); }
+  button:not(:disabled), [role="button"], summary { cursor: pointer; }
+  :focus-visible { outline-color: var(--color-amber-600); }
+  input[type="checkbox"]:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--color-amber-600);
+    outline-offset: 2px;
+  }
+}
+
+.checker {
+  background-color: var(--color-stone-50);
+  background-image: conic-gradient(var(--color-stone-200) 25%, transparent 0 50%, var(--color-stone-200) 0 75%, transparent 0);
+  background-size: 16px 16px;
+}
+@media (prefers-color-scheme: dark) {
+  .checker {
+    background-color: var(--color-stone-900);
+    background-image: conic-gradient(var(--color-stone-800) 25%, transparent 0 50%, var(--color-stone-800) 0 75%, transparent 0);
+  }
+}

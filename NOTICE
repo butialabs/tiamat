@@ -1,0 +1,14 @@
+Tiamat
+Copyright 2026 Butiá Labs
+
+Bundled third-party data:
+
+- smart/facefinder: pigo face detection cascade, and src/smart/pigo.rs: a
+  port of the pigo detector, Copyright (c) 2018 Endre Simo, MIT License
+  (https://github.com/esimov/pigo).
+
+Runtime dependencies (dynamically linked or executed):
+
+- libvips (LGPL-2.1-or-later), ImageMagick (ImageMagick License),
+  poppler (GPL-2.0-or-later), FFmpeg (LGPL/GPL depending on build),
+  gifsicle (GPL-2.0, run as a separate program).

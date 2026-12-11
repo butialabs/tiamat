@@ -1,0 +1,237 @@
+name: Release
+run-name: Release ${{ inputs.tag || github.ref_name }}
+
+on:
+  push:
+    tags:
+      - '*.*.*'
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to publish (e.g. 1.4.0)'
+        required: true
+        type: string
+      architectures:
+        description: 'Image architectures: [amd64, arm64], [amd64] or [arm64]'
+        required: true
+        default: '[amd64, arm64]'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  ci:
+    name: CI
+    needs: setup
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.setup.outputs.commit }}
+
+  setup:
+    name: Resolve version and architectures
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
+      short: ${{ steps.commit.outputs.short }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      archs: ${{ steps.plan.outputs.archs }}
+    steps:
+      - name: Resolve version and architectures
+        id: plan
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_ARCHS: ${{ inputs.architectures || '[amd64, arm64]' }}
+        run: |
+          set -euo pipefail
+
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="${INPUT_TAG#refs/tags/}"
+          else
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          VERSION="${TAG#v}"
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Malformed version '$VERSION' (expected X.Y.Z or X.Y.Z-suffix)"
+            exit 1
+          fi
+
+          ARCHS=$(python3 - "$INPUT_ARCHS" <<'PY'
+          import json, sys
+          raw = sys.argv[1].strip()
+          if not (raw.startswith('[') and raw.endswith(']')):
+              sys.exit('Expected a list such as [arm64, amd64]')
+          items = [item.strip() for item in raw[1:-1].split(',')]
+          allowed = {'amd64', 'arm64', '"amd64"', '"arm64"'}
+          arches = [item.strip('"') for item in items]
+          if not all(item in allowed for item in items) or len(set(arches)) != len(arches):
+              sys.exit('Expected distinct architectures: amd64 and/or arm64')
+          print(json.dumps(arches, separators=(',', ':')))
+          PY
+          )
+
+          case "$VERSION" in
+            *-*) PRERELEASE=true ;;
+            *)   PRERELEASE=false ;;
+          esac
+
+          {
+            echo "tag=$TAG"
+            echo "version=$VERSION"
+            echo "archs=$ARCHS"
+            echo "prerelease=$PRERELEASE"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Release plan"
+            echo ""
+            echo "- Tag: \`$TAG\`"
+            echo "- Version: \`$VERSION\`"
+            echo "- Architectures: \`$ARCHS\`"
+            echo "- Prerelease: \`$PRERELEASE\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Resolve release commit
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ steps.plan.outputs.tag }}
+          persist-credentials: false
+      - id: commit
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.arch }})
+    needs: [setup, ci]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(needs.setup.outputs.archs) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.setup.outputs.commit }}
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+
+      - name: Build and push by digest
+        id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          build-args: VERSION=${{ needs.setup.outputs.version }}
+          file: ./Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          provenance: false
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
+
+      - name: Export digest
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/digests/${{ matrix.arch }}"
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+
+      - name: Upload digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: digest-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: Create multi-arch manifest
+    needs: [setup, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}},value=${{ needs.setup.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.setup.outputs.version }},enable=${{ needs.setup.outputs.prerelease == 'false' }}
+            type=raw,value=sha-${{ needs.setup.outputs.short }}
+            type=semver,pattern={{major}},value=${{ needs.setup.outputs.version }},enable=${{ !startsWith(needs.setup.outputs.version, '0.') && needs.setup.outputs.prerelease == 'false' }}
+            type=raw,value=latest,enable=${{ needs.setup.outputs.prerelease == 'false' }}
+
+      - name: Create and push manifest
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          set -euo pipefail
+          refs=()
+          for arch in *; do
+            digest=$(cat "$arch")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            refs+=("$IMAGE@$digest")
+            while read -r tag; do
+              docker buildx imagetools create -t "$tag-$arch" "$IMAGE@$digest"
+            done < <(jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          done
+          args=()
+          while IFS= read -r tag; do args+=("-t" "$tag"); done < <(jq -r '.tags[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          while read -r annotation; do args+=(--annotation "index:$annotation"); done < <(jq -r '(.annotations // [])[]' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          docker buildx imagetools create "${args[@]}" "${refs[@]}"
+
+      - name: Verify manifest
+        run: docker buildx imagetools inspect "$IMAGE:$VERSION"
+        env:
+          VERSION: ${{ needs.setup.outputs.version }}

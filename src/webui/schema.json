@@ -1,0 +1,728 @@
+{
+ "server": [
+  {
+   "key": "listen",
+   "type": "string",
+   "help": "Address of the image server."
+  },
+  {
+   "key": "workers",
+   "type": "int",
+   "help": "Images processed in parallel; 0 = number of CPUs."
+  },
+  {
+   "key": "queue",
+   "type": "int",
+   "help": "Requests waiting for a worker; beyond that, 429."
+  },
+  {
+   "key": "ffmpeg_workers",
+   "type": "int",
+   "help": "Parallel video frame extractions."
+  },
+  {
+   "key": "timeout",
+   "type": "duration",
+   "help": "Per request; aborts libvips when exceeded."
+  },
+  {
+   "key": "read_timeout",
+   "type": "duration",
+   "help": "Time to read the request headers."
+  },
+  {
+   "key": "max_clients",
+   "type": "int",
+   "help": "Open connections; beyond that, 503."
+  },
+  {
+   "key": "free_memory_interval",
+   "type": "duration",
+   "help": "How often libvips returns memory to the OS."
+  },
+  {
+   "key": "log_level",
+   "type": "string",
+   "enum": [
+    "debug",
+    "info",
+    "warn",
+    "error"
+   ]
+  },
+  {
+   "key": "ffmpeg_path",
+   "type": "string"
+  },
+  {
+   "key": "ffprobe_path",
+   "type": "string"
+  },
+  {
+   "key": "gifsicle_path",
+   "type": "string",
+   "help": "GIF to GIF resizes in the palette, much faster than libvips; empty turns it off."
+  },
+  {
+   "key": "temp_dir",
+   "type": "string",
+   "help": "Scratch files for video and large sources."
+  }
+ ],
+ "site": [
+  {
+   "key": "name",
+   "type": "string",
+   "help": "Shown in logs and the Cache-Tag header."
+  },
+  {
+   "key": "hosts",
+   "type": "list",
+   "help": "Wildcards allowed: \"*.cdn.site.com\"."
+  },
+  {
+   "key": "path_prefix",
+   "type": "string",
+   "help": "Serve under a path, e.g. /i."
+  },
+  {
+   "key": "source",
+   "type": "group",
+   "fields": [
+    {
+     "key": "type",
+     "type": "string",
+     "enum": [
+      "local",
+      "s3",
+      "http"
+     ],
+     "help": "Where originals come from."
+    },
+    {
+     "key": "root",
+     "type": "string",
+     "types": [
+      "local"
+     ],
+     "help": "Directory the URL paths are confined to."
+    },
+    {
+     "key": "bucket",
+     "type": "string",
+     "types": [
+      "s3"
+     ]
+    },
+    {
+     "key": "prefix",
+     "type": "string",
+     "types": [
+      "s3"
+     ],
+     "help": "Key prefix inside the bucket, e.g. uploads/."
+    },
+    {
+     "key": "region",
+     "type": "string",
+     "types": [
+      "s3"
+     ]
+    },
+    {
+     "key": "endpoint",
+     "type": "string",
+     "types": [
+      "s3"
+     ],
+     "help": "For S3-compatible stores, e.g. https://\u003caccount\u003e.r2.cloudflarestorage.com."
+    },
+    {
+     "key": "path_style",
+     "type": "bool",
+     "types": [
+      "s3"
+     ],
+     "help": "Bucket in the path instead of the host name (MinIO and similar)."
+    },
+    {
+     "key": "access_key_id",
+     "type": "string",
+     "secret": true,
+     "types": [
+      "s3"
+     ],
+     "help": "Empty = default AWS credential chain."
+    },
+    {
+     "key": "secret_access_key",
+     "type": "string",
+     "secret": true,
+     "types": [
+      "s3"
+     ]
+    },
+    {
+     "key": "base_url",
+     "type": "string",
+     "types": [
+      "http"
+     ],
+     "help": "Paths are confined to this prefix."
+    },
+    {
+     "key": "allow_private_networks",
+     "type": "bool",
+     "types": [
+      "http"
+     ],
+     "help": "Allow origins on private IPs. Off protects against SSRF."
+    },
+    {
+     "key": "timeout",
+     "type": "duration",
+     "types": [
+      "http"
+     ]
+    },
+    {
+     "key": "user_agent",
+     "type": "string",
+     "types": [
+      "http"
+     ]
+    },
+    {
+     "key": "max_redirects",
+     "type": "int",
+     "types": [
+      "http"
+     ]
+    }
+   ]
+  },
+  {
+   "key": "signing",
+   "type": "group",
+   "fields": [
+    {
+     "key": "keys",
+     "type": "keys",
+     "help": "The first key signs new URLs; every key verifies, so old URLs keep working while you rotate.",
+     "fields": [
+      {
+       "key": "key",
+       "type": "string",
+       "secret": true
+      },
+      {
+       "key": "salt",
+       "type": "string",
+       "secret": true
+      }
+     ]
+    },
+    {
+     "key": "allow_unsigned",
+     "type": "bool",
+     "help": "Accept URLs with _ in place of the signature. Testing only."
+    }
+   ]
+  },
+  {
+   "key": "encryption",
+   "type": "group",
+   "fields": [
+    {
+     "key": "key",
+     "type": "string",
+     "secret": true,
+     "help": "64 hex characters; enables encrypted /enc/ paths."
+    },
+    {
+     "key": "required",
+     "type": "bool",
+     "help": "Reject URLs whose source path is not encrypted."
+    }
+   ]
+  },
+  {
+   "key": "cache",
+   "type": "group",
+   "fields": [
+    {
+     "key": "type",
+     "type": "string",
+     "enum": [
+      "none",
+      "disk",
+      "s3"
+     ],
+     "help": "Optional result cache in front of processing."
+    },
+    {
+     "key": "ttl",
+     "type": "duration",
+     "types": [
+      "disk",
+      "s3"
+     ],
+     "help": "How long a cached result stays valid."
+    },
+    {
+     "key": "dir",
+     "type": "string",
+     "types": [
+      "disk"
+     ]
+    },
+    {
+     "key": "max_size",
+     "type": "bytes",
+     "types": [
+      "disk"
+     ],
+     "help": "Least recently used results are evicted above this, e.g. 10GB."
+    },
+    {
+     "key": "s3",
+     "type": "group",
+     "types": [
+      "s3"
+     ],
+     "fields": [
+      {
+       "key": "bucket",
+       "type": "string"
+      },
+      {
+       "key": "prefix",
+       "type": "string"
+      },
+      {
+       "key": "region",
+       "type": "string"
+      },
+      {
+       "key": "endpoint",
+       "type": "string"
+      },
+      {
+       "key": "path_style",
+       "type": "bool"
+      },
+      {
+       "key": "access_key_id",
+       "type": "string",
+       "secret": true
+      },
+      {
+       "key": "secret_access_key",
+       "type": "string",
+       "secret": true
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "options": [
+  {
+   "key": "quality",
+   "type": "int",
+   "group": "Output",
+   "help": "1–100, used when no per-format quality applies."
+  },
+  {
+   "key": "format_quality",
+   "type": "map",
+   "elem": "int",
+   "group": "Output",
+   "help": "Quality per output format, e.g. avif: 60."
+  },
+  {
+   "key": "auto_formats",
+   "type": "list",
+   "enum": [
+    "avif",
+    "webp",
+    "jxl"
+   ],
+   "group": "Output",
+   "help": "Offered to clients whose Accept header allows them."
+  },
+  {
+   "key": "jpeg_progressive",
+   "type": "bool",
+   "group": "Output",
+   "help": "Progressive JPEGs render in passes while loading."
+  },
+  {
+   "key": "png_quantize",
+   "type": "bool",
+   "group": "Output",
+   "help": "Reduce PNGs to a palette; smaller, slightly lossy."
+  },
+  {
+   "key": "webp_effort",
+   "type": "int",
+   "group": "Output",
+   "help": "0 fast … 6 smallest."
+  },
+  {
+   "key": "webp_smart_subsample",
+   "type": "bool",
+   "group": "Output",
+   "help": "Sharper red and blue edges; WebP encodes about twice as slow."
+  },
+  {
+   "key": "avif_speed",
+   "type": "int",
+   "group": "Output",
+   "help": "0 slow and small … 9 fast."
+  },
+  {
+   "key": "gif_effort",
+   "type": "int",
+   "group": "Output",
+   "help": "1 fast … 10 best palette. Quantising dominates GIF cost."
+  },
+  {
+   "key": "gif_dither",
+   "type": "bool",
+   "group": "Output",
+   "help": "Error diffusion: smoother gradients, slower, flickers in animations."
+  },
+  {
+   "key": "max_src_megapixels",
+   "type": "float",
+   "group": "Limits",
+   "help": "Larger originals are refused before decoding."
+  },
+  {
+   "key": "max_src_bytes",
+   "type": "bytes",
+   "group": "Limits",
+   "help": "Larger originals are refused, e.g. 30MB."
+  },
+  {
+   "key": "max_frames",
+   "type": "int",
+   "group": "Limits",
+   "help": "Frames read from animated sources."
+  },
+  {
+   "key": "max_animation_megapixels",
+   "type": "float",
+   "group": "Limits",
+   "help": "All frames combined."
+  },
+  {
+   "key": "max_result_dim",
+   "type": "int",
+   "group": "Limits",
+   "help": "Largest output width or height."
+  },
+  {
+   "key": "max_pdf_pages",
+   "type": "int",
+   "group": "Limits",
+   "help": "PDFs with more pages are refused."
+  },
+  {
+   "key": "video",
+   "type": "bool",
+   "group": "Video",
+   "help": "Render frames from MP4, WebM and MOV."
+  },
+  {
+   "key": "max_video_bytes",
+   "type": "bytes",
+   "group": "Video"
+  },
+  {
+   "key": "max_video_duration",
+   "type": "duration",
+   "group": "Video",
+   "help": "Longer videos are refused, e.g. 4h."
+  },
+  {
+   "key": "gif_to_mp4",
+   "type": "bool",
+   "group": "Video",
+   "help": "Allow video output (@mp4, @webm) for animations."
+  },
+  {
+   "key": "ttl",
+   "type": "duration",
+   "group": "Caching",
+   "help": "CDN lifetime (CDN-Cache-Control)."
+  },
+  {
+   "key": "browser_ttl",
+   "type": "duration",
+   "group": "Caching",
+   "help": "Browser lifetime (Cache-Control); 0 = same as ttl."
+  },
+  {
+   "key": "ttl_fallback",
+   "type": "duration",
+   "group": "Caching",
+   "help": "Lifetime of fallback images."
+  },
+  {
+   "key": "ttl_error",
+   "type": "duration",
+   "group": "Caching",
+   "help": "Lifetime of error responses."
+  },
+  {
+   "key": "stale_while_revalidate",
+   "type": "duration",
+   "group": "Caching",
+   "help": "Serve a stale copy while the CDN refetches."
+  },
+  {
+   "key": "stale_if_error",
+   "type": "duration",
+   "group": "Caching",
+   "help": "Serve a stale copy when the origin fails."
+  },
+  {
+   "key": "immutable",
+   "type": "bool",
+   "group": "Caching",
+   "help": "Add immutable to Cache-Control; only for versioned URLs."
+  },
+  {
+   "key": "cache_tag_header",
+   "type": "string",
+   "group": "Caching",
+   "help": "Header carrying site and source tags. Fastly: Surrogate-Key; empty disables."
+  },
+  {
+   "key": "format_query",
+   "type": "bool",
+   "group": "Caching",
+   "help": "Accept ?fmt=avif|webp|orig for CDNs that ignore Vary."
+  },
+  {
+   "key": "strict_query",
+   "type": "bool",
+   "group": "Caching",
+   "help": "Reject any other query parameter with 400."
+  },
+  {
+   "key": "strip_metadata",
+   "type": "bool",
+   "group": "Metadata",
+   "help": "Remove EXIF, XMP and IPTC from the output."
+  },
+  {
+   "key": "keep_copyright",
+   "type": "bool",
+   "group": "Metadata",
+   "help": "Keep the copyright and artist fields when stripping."
+  },
+  {
+   "key": "strip_color_profile",
+   "type": "bool",
+   "group": "Metadata",
+   "help": "Convert to sRGB and drop the ICC profile."
+  },
+  {
+   "key": "auto_rotate",
+   "type": "bool",
+   "group": "Metadata",
+   "help": "Apply the EXIF orientation."
+  },
+  {
+   "key": "ai_label",
+   "type": "string",
+   "enum": [
+    "keep",
+    "strip"
+   ],
+   "group": "Metadata",
+   "help": "keep carries the IPTC DigitalSourceType (AI-generated) into the output; strip drops it."
+  },
+  {
+   "key": "default_gravity",
+   "type": "string",
+   "enum": [
+    "ce",
+    "sm",
+    "face",
+    "no",
+    "so",
+    "ea",
+    "we",
+    "noea",
+    "nowe",
+    "soea",
+    "sowe"
+   ],
+   "group": "URL rules",
+   "help": "Where crops anchor when the URL sets none."
+  },
+  {
+   "key": "presets",
+   "type": "map",
+   "elem": "string",
+   "group": "URL rules",
+   "help": "Named option sets, used as pr:name. Value e.g. \"rs:fill:300:200/q:75\"."
+  },
+  {
+   "key": "only_presets",
+   "type": "bool",
+   "group": "URL rules",
+   "help": "URLs may only use pr: presets."
+  },
+  {
+   "key": "allowed_options",
+   "type": "list",
+   "group": "URL rules",
+   "help": "Only these URL options are accepted, e.g. rs, q, f."
+  },
+  {
+   "key": "allowed_sizes",
+   "type": "list",
+   "group": "URL rules",
+   "help": "Only these WxH sizes are accepted; 0 = auto, e.g. 300x200."
+  },
+  {
+   "key": "allow_raw",
+   "type": "bool",
+   "group": "URL rules",
+   "help": "Allow raw:1 to serve the original bytes."
+  },
+  {
+   "key": "fallback",
+   "type": "string",
+   "group": "Fallback",
+   "help": "Path in the site source served when an original is missing."
+  },
+  {
+   "key": "fallback_status",
+   "type": "int",
+   "group": "Fallback",
+   "help": "HTTP status of the fallback response."
+  },
+  {
+   "key": "watermark",
+   "type": "group",
+   "group": "Watermark",
+   "fields": [
+    {
+     "key": "image",
+     "type": "string",
+     "help": "Path in the site source."
+    },
+    {
+     "key": "text",
+     "type": "string",
+     "help": "Used when there is no image."
+    },
+    {
+     "key": "font",
+     "type": "string",
+     "help": "Pango font, e.g. \"sans bold 24\"."
+    },
+    {
+     "key": "color",
+     "type": "string"
+    },
+    {
+     "key": "opacity",
+     "type": "float"
+    },
+    {
+     "key": "position",
+     "type": "string",
+     "enum": [
+      "ce",
+      "no",
+      "so",
+      "ea",
+      "we",
+      "noea",
+      "nowe",
+      "soea",
+      "sowe",
+      "re"
+     ],
+     "help": "Compass point; re repeats the mark."
+    },
+    {
+     "key": "offset_x",
+     "type": "int"
+    },
+    {
+     "key": "offset_y",
+     "type": "int"
+    },
+    {
+     "key": "scale",
+     "type": "float",
+     "help": "Fraction of the result width; 0 = natural size."
+    },
+    {
+     "key": "enabled",
+     "type": "bool",
+     "help": "Apply to every image unless the URL sets wm:0."
+    }
+   ]
+  },
+  {
+   "key": "cors_origin",
+   "type": "string",
+   "group": "Headers",
+   "help": "Access-Control-Allow-Origin value; empty sends none."
+  },
+  {
+   "key": "source_headers",
+   "type": "map",
+   "elem": "string",
+   "secret": true,
+   "group": "Headers",
+   "help": "Sent to the origin with every fetch, e.g. an API key."
+  },
+  {
+   "key": "forward_request_headers",
+   "type": "list",
+   "group": "Headers",
+   "help": "Client headers passed to the origin."
+  },
+  {
+   "key": "forward_cookies",
+   "type": "bool",
+   "group": "Headers",
+   "help": "Pass all client cookies to the origin."
+  },
+  {
+   "key": "forward_cookie_names",
+   "type": "list",
+   "group": "Headers",
+   "help": "Pass only these cookies."
+  },
+  {
+   "key": "cookies_public_cache",
+   "type": "bool",
+   "group": "Headers",
+   "help": "Off: responses built from forwarded client values are private."
+  },
+  {
+   "key": "response_headers",
+   "type": "map",
+   "elem": "string",
+   "group": "Headers",
+   "help": "Added to every response."
+  },
+  {
+   "key": "forward_response_headers",
+   "type": "list",
+   "group": "Headers",
+   "help": "Origin headers copied to the response."
+  }
+ ]
+}

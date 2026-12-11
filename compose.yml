@@ -1,0 +1,20 @@
+services:
+  tiamat:
+    container_name: tiamat
+    image: ghcr.io/butialabs/tiamat:latest
+    ports:
+      - 8080:8080
+      # Config WebUI: keep it off the CDN, e.g. bound to localhost or a VPN.
+      # - 127.0.0.1:8081:8081
+    # environment:
+    #   TIAMAT_WEBUI: "1"
+    #   TIAMAT_WEBUI_PASSWORD: ${TIAMAT_WEBUI_PASSWORD}
+    volumes:
+      # Drop :ro (and make the file writable by uid 65534) to save from the WebUI.
+      - /opt/tiamat/tiamat.yaml:/etc/tiamat/tiamat.yaml:ro
+    networks:
+      - tiamat
+networks:
+  tiamat:
+    name: tiamat
+    external: true

@@ -1,0 +1,40 @@
+server:
+  listen: ":8080"
+  timeout: 30s
+
+defaults:
+  auto_formats: [avif, webp]
+  gif_to_mp4: true
+
+sites:
+  - name: site
+    hosts: ["i.site.com"]
+    source:
+      type: s3
+      bucket: site-media
+      prefix: uploads/
+      endpoint: http://s3:9090
+      path_style: true
+      access_key_id: ${S3_KEY}
+      secret_access_key: ${S3_SECRET}
+    signing:
+      keys:
+        - key: 943b421c9eb07c830af81030552c86009268de4e532ba2ee2eab8247c6da0881
+          salt: 520f986b998545b4785e0defbc4f3c1203f22de2374a3d53cb7a7fe9fea309c5
+    cache:
+      type: s3
+      s3:
+        bucket: tiamat-cache
+        endpoint: http://s3:9090
+        path_style: true
+        access_key_id: ${S3_KEY}
+        secret_access_key: ${S3_SECRET}
+    options:
+      presets:
+        thumb: rs:fill:300:200/g:face
+
+  - name: teste
+    hosts: ["i.teste.com", "ambiente.com"]
+    path_prefix: /i
+    source: { type: local, root: /storage/teste.com }
+    signing: { allow_unsigned: true }

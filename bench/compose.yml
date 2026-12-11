@@ -1,0 +1,62 @@
+name: tiamat-bench
+
+x-limits: &limits
+  cpuset: "2,3"
+  mem_limit: 2g
+  networks: [bench]
+
+services:
+  tiamat:
+    <<: *limits
+    build: { context: .., dockerfile: Dockerfile }
+    image: tiamat-bench:local
+    command: ["serve", "-config", "/etc/tiamat/tiamat.yaml"]
+    ports: ["18080:8080"]
+    volumes:
+      - ./tiamat.yaml:/etc/tiamat/tiamat.yaml:ro
+      - ./images:/images:ro
+
+  imgproxy:
+    <<: *limits
+    image: ${IMGPROXY_IMAGE:-ghcr.io/imgproxy/imgproxy:latest}
+    ports: ["18081:8080"]
+    environment:
+      IMGPROXY_LOCAL_FILESYSTEM_ROOT: /images
+      IMGPROXY_QUALITY: "80"
+      IMGPROXY_FORMAT_QUALITY: "jpeg=80,webp=80,avif=60"
+      IMGPROXY_JPEG_PROGRESSIVE: "true"
+      IMGPROXY_WEBP_EFFORT: "4"
+      IMGPROXY_AVIF_SPEED: "8"
+      IMGPROXY_MAX_SRC_RESOLUTION: "50"
+      IMGPROXY_MAX_ANIMATION_FRAMES: "200"
+      IMGPROXY_ENABLE_WEBP_DETECTION: "false"
+      IMGPROXY_ENABLE_AVIF_DETECTION: "false"
+    volumes:
+      - ./images:/images:ro
+
+  thumbor:
+    <<: *limits
+    image: ${THUMBOR_IMAGE:-ghcr.io/minimalcompact/thumbor:latest}
+    ports: ["18082:8888"]
+    environment:
+      THUMBOR_PORT: "8888"
+      THUMBOR_NUM_PROCESSES: "2"
+      LOADER: thumbor.loaders.file_loader
+      FILE_LOADER_ROOT_PATH: /images
+      STORAGE: thumbor.storages.no_storage
+      RESULT_STORAGE: thumbor.result_storages.no_storage
+      ALLOW_UNSAFE_URL: "True"
+      QUALITY: "80"
+      WEBP_QUALITY: "80"
+      PROGRESSIVE_JPEG: "True"
+      USE_GIFSICLE_ENGINE: "True"
+      AUTO_WEBP: "False"
+      AUTO_AVIF: "False"
+      DETECTORS: "['thumbor.detectors.face_detector','thumbor.detectors.feature_detector']"
+      LOG_LEVEL: warning
+    volumes:
+      - ./images:/images:ro
+
+networks:
+  bench:
+    name: tiamat-bench

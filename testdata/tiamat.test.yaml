@@ -1,0 +1,42 @@
+server:
+  listen: ":8080"
+  workers: 4
+  queue: 50
+  timeout: 30s
+  log_level: warn
+
+defaults:
+  quality: 80
+  auto_formats: [avif, webp]
+  max_src_megapixels: 50
+  gif_to_mp4: true
+  allow_raw: true
+  presets:
+    thumb: "rs:fill:300:200/g:sm/q:75"
+
+sites:
+  - name: teste
+    hosts: ["i.teste.com", "ambiente.com"]
+    path_prefix: "/i"
+    source: { type: local, root: "/src/testdata/site-local" }
+    signing: { allow_unsigned: true }
+    encryption: { key: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90" }
+    options:
+      fallback: "samples/noface.jpg"
+      cors_origin: "*"
+      response_headers: { X-Served-By: "tiamat" }
+
+  - name: signed
+    hosts: ["i.site.com"]
+    source: { type: local, root: "/src/testdata/site-local" }
+    signing:
+      keys:
+        - key: "943b421c9eb07c830af81030552c86009268de4e532ba2ee2eab8247c6da0881"
+          salt: "520f986b998545b4785e0defbc4f3c1203f22de2374a3d53cb7a7fe9fea309c5"
+    encryption:
+      key: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+      required: true
+    options:
+      allowed_sizes: ["300x200", "600x400"]
+      watermark: { enabled: true, image: "wm/logo.png", opacity: 0.6, position: "soea", scale: 0.25 }
+      default_gravity: face

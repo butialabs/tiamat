@@ -1,0 +1,10 @@
+.git
+.github
+testdata
+url-builders
+docs
+*.md
+docker-compose.yml
+dev.sh
+/tiamat
+target

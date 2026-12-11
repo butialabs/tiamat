@@ -1,0 +1,131 @@
+server:
+  listen: ":8080"
+  workers: 0              # parallel images; 0 = CPUs
+  queue: 200              # waiting requests; beyond that 429
+  ffmpeg_workers: 2
+  timeout: 20s
+  max_clients: 2048
+  log_level: info         # debug | info | warn | error
+  temp_dir: /tmp
+  # GIF to GIF resizes inside the palette with gifsicle when the URL only has geometry
+  # (resize, fill, flip); filters, padding, smart crop... use libvips. "" = always libvips.
+  gifsicle_path: gifsicle
+
+# Defaults for every site; override per site under `options:`.
+defaults:
+  quality: 80
+  format_quality: { avif: 60, webp: 79, jxl: 77 }
+  auto_formats: [avif, webp]   # negotiated from Accept
+  jpeg_progressive: true
+  png_quantize: true
+  webp_effort: 4
+  avif_speed: 8                # 0 slow/small .. 9 fast
+  webp_smart_subsample: false  # sharper chroma edges, ~2x slower WebP
+  gif_effort: 1                # 1 fast .. 10 best palette (libvips GIF path)
+  gif_dither: false            # error diffusion; slower, flickers in animations
+
+  max_src_megapixels: 50
+  max_src_bytes: 30MB
+  max_frames: 200
+  max_animation_megapixels: 200 # all frames combined
+  max_result_dim: 4096
+  max_pdf_pages: 2000
+  video: true
+  max_video_bytes: 500MB
+  max_video_duration: 4h
+  gif_to_mp4: false            # allow video output for animations: @mp4, @webm
+  allow_raw: false
+
+  ttl: 8760h                   # CDN (CDN-Cache-Control)
+  browser_ttl: 0               # 0 = ttl
+  stale_while_revalidate: 24h
+  stale_if_error: 168h
+  immutable: false
+  ttl_fallback: 5m
+  ttl_error: 1m
+  cache_tag_header: Cache-Tag  # Fastly: Surrogate-Key; "" disables
+  format_query: true           # accept ?fmt=avif|webp|orig
+  strict_query: true           # any other query param -> 400
+
+  strip_metadata: true
+  keep_copyright: true
+  strip_color_profile: true
+  auto_rotate: true
+  ai_label: keep               # keep | strip
+
+  default_gravity: ce          # ce | sm | face | no | so | ea | we | noea ...
+  presets:
+    thumb: "rs:fill:300:200/g:sm/q:75"
+    hero: "rs:fit:1600:900"
+
+sites:
+  - name: site
+    hosts: ["i.site.com"]
+    source:
+      type: s3
+      bucket: site-media
+      prefix: uploads/
+      region: sa-east-1
+      endpoint: ""                       # e.g. https://<account>.r2.cloudflarestorage.com
+      path_style: false
+      access_key_id: ${SITE_S3_KEY}      # empty = default AWS chain
+      secret_access_key: ${SITE_S3_SECRET}
+    signing:
+      keys:                              # tiamat genkey
+        - key: ${SITE_KEY}
+          salt: ${SITE_SALT}
+      allow_unsigned: false
+    encryption:
+      key: ${SITE_ENC_KEY}               # 64 hex, enables /enc/
+      required: false
+    cache:
+      type: none                         # none | disk | s3
+    options:
+      default_gravity: face
+      watermark:
+        enabled: true
+        image: brand/logo.png            # path in the site source
+        opacity: 0.5
+        position: soea                   # "re" repeats
+        scale: 0.2                       # fraction of result width
+      fallback: placeholders/no-image.jpg
+      cors_origin: "*"
+
+  - name: teste
+    hosts: ["i.teste.com", "ambiente.com"]
+    path_prefix: /i
+    source:
+      type: local
+      root: /storage/teste.com
+    signing:
+      keys:
+        - key: ${TESTE_KEY}
+          salt: ${TESTE_SALT}
+    cache:
+      type: disk
+      dir: /var/cache/tiamat/teste
+      max_size: 10GB
+      ttl: 720h
+    options:
+      quality: 75
+      allowed_sizes: ["300x200", "600x400", "1200x0"]   # 0 = auto
+      only_presets: false
+      gif_to_mp4: true
+
+  - name: legado
+    hosts: ["img.legado.com.br", "*.cdn.legado.com.br"]
+    source:
+      type: http
+      base_url: https://arquivos.legado.com.br/media
+      timeout: 10s
+      allow_private_networks: false
+    signing:
+      allow_unsigned: true               # testing only
+    options:
+      source_headers: { X-Api-Key: "${LEGADO_API_KEY}" }
+      forward_request_headers: [Authorization]
+      forward_cookies: false
+      forward_cookie_names: [session]
+      cookies_public_cache: false        # forwarded client values make responses private
+      response_headers: { X-Robots-Tag: "noindex" }
+      forward_response_headers: [Content-Language]

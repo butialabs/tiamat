@@ -1,0 +1,21 @@
+server:
+  listen: ":8080"
+  workers: 0
+  queue: 1000
+  timeout: 30s
+  log_level: warn
+
+defaults:
+  quality: 80
+  format_quality: { webp: 80, avif: 60 }
+  auto_formats: []
+  jpeg_progressive: true
+  webp_effort: 4
+  avif_speed: 8
+  max_src_megapixels: 50
+
+sites:
+  - name: bench
+    hosts: ["tiamat", "localhost"]
+    source: { type: local, root: /images }
+    signing: { allow_unsigned: true }

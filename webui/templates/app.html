@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Tiamat</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body class="bg-stone-100 text-stone-900 antialiased dark:bg-stone-950 dark:text-stone-100" data-version="{{.Version}}">
+  <div id="app" class="min-h-screen">
+    <p class="p-6 font-mono text-sm text-stone-600 dark:text-stone-400">Loading {{.Path}}…</p>
+  </div>
+  <noscript><p class="p-6 text-sm">The config UI needs JavaScript.</p></noscript>
+</body>
+</html>

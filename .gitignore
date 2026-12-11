@@ -1,0 +1,33 @@
+# Build
+/target
+/tiamat
+*.exe
+.env
+
+# C (vips wrappers)
+*.o
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+
+# OS
+.DS_Store
+._*
+Thumbs.db
+[Dd]esktop.ini
+*~
+.fuse_hidden*
+.directory
+.Trash-*
+.nfs*
+
+# Editors
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.history/
+.idea/
