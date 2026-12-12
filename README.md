@@ -10,7 +10,16 @@
    `--'   `--'   `--' `--'`--'   `--' `--' `--'   `--'
 ```
 
+[![Website](https://img.shields.io/website?url=https%3A%2F%2Ftiamat.butialabs.com&label=website)](https://tiamat.butialabs.com)
+[![CI](https://img.shields.io/github/actions/workflow/status/butialabs/tiamat/ci.yml?branch=main&label=CI)](https://github.com/butialabs/tiamat/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/github/v/tag/butialabs/tiamat?label=version)](https://github.com/butialabs/tiamat/tags)
+[![Docker image](https://img.shields.io/badge/ghcr.io-butialabs%2Ftiamat-2496ed?logo=docker&logoColor=white)](https://github.com/orgs/butialabs/packages/container/package/tiamat)
+[![Rust](https://img.shields.io/badge/rust-1.100%2B-b7410e?logo=rust)](Cargo.toml)
+[![License](https://img.shields.io/github/license/butialabs/tiamat)](LICENSE)
+
 On-the-fly image processor in Rust and libvips. One instance serves many hosts, each with its own source (S3, local directory or HTTP), keys and rules. It runs behind a CDN, so the result cache is optional.
+
+Website: [tiamat.butialabs.com](https://tiamat.butialabs.com), where you can convert any public image by its URL.
 
 ## Benchmark
 
