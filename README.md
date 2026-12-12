@@ -19,7 +19,7 @@
 
 On-the-fly image processor in Rust and libvips. One instance serves many hosts, each with its own source (S3, local directory or HTTP), keys and rules. It runs behind a CDN, so the result cache is optional.
 
-Website: [tiamat.butialabs.com](https://tiamat.butialabs.com), where you can convert any public image by its URL.
+**Test on [tiamat.butialabs.com](https://tiamat.butialabs.com)**
 
 ## Benchmark
 
