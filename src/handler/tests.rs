@@ -14,6 +14,7 @@ const ENC_KEY: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6
 struct Env {
     h: Arc<Handler>,
     last_req: Arc<Mutex<Option<HeaderMap>>>,
+    origin_url: String,
     cache_dir: tempfile::TempDir,
     ai_root: tempfile::TempDir,
     _tmp: tempfile::TempDir,
@@ -220,6 +221,7 @@ sites:
     Env {
         h,
         last_req,
+        origin_url,
         cache_dir,
         ai_root,
         _tmp: tmp,
@@ -244,6 +246,36 @@ impl Env {
             body,
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn imgproxy_source_urls() {
+    use base64::Engine;
+    let b64 = |s: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(s);
+    let e = setup().await;
+    let src = format!("{}/media/photo.jpg", e.origin_url);
+    let rel = e.get("i.remote.com", "/_/w:100/photo.jpg", &[]).await;
+    assert_eq!(rel.status, 200, "{}", rel.text());
+    assert_ne!(rel.h("cache-tag"), "");
+    for p in [
+        format!("/_/w:100/plain/{src}"),
+        format!("/_/w:100/{}", b64(&src)),
+    ] {
+        let w = e.get("i.remote.com", &p, &[]).await;
+        assert_eq!(w.status, 200, "{p}: {}", w.text());
+        assert_eq!(w.h("cache-tag"), rel.h("cache-tag"), "{p}");
+        assert_eq!(w.h("etag"), rel.h("etag"), "{p}");
+    }
+    let other = "http://example.com/media/photo.jpg";
+    for p in [
+        format!("/_/w:100/plain/{other}"),
+        format!("/_/w:100/{}", b64(other)),
+    ] {
+        assert_eq!(e.get("i.remote.com", &p, &[]).await.status, 400, "{p}");
+    }
+    let p = "/i/_/w:100/plain/local:///samples/example.jpg@jpg";
+    let w = e.get("i.teste.com", p, &[]).await;
+    assert_eq!(w.status, 200, "{}", w.text());
 }
 
 #[tokio::test(flavor = "multi_thread")]

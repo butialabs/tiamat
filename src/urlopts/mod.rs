@@ -1,10 +1,12 @@
 //! Parses processing URLs, verifies signatures and decrypts paths.
 
 mod options;
+mod origin;
 mod parser;
 mod signature;
 
 pub use options::*;
+pub use origin::Origin;
 pub use parser::*;
 pub use signature::*;
 

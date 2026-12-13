@@ -3,8 +3,10 @@ use std::collections::{HashMap, HashSet};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 
+use super::origin::is_absolute;
 use super::{
-    Color, Error, Gravity, GravityType, Options, ResizeType, decrypt, invalid, path_unescape,
+    Color, Error, Gravity, GravityType, Options, Origin, ResizeType, decrypt, invalid,
+    path_unescape,
 };
 use crate::imagetype::Type;
 
@@ -20,6 +22,8 @@ pub struct Rules {
     pub max_result_dim: i32,
     pub encryption_key: Vec<u8>,
     pub require_encrypted: bool,
+    /// Where absolute source URLs may point; None refuses them.
+    pub origin: Option<Origin>,
 }
 
 #[derive(Debug, Clone)]
@@ -128,15 +132,30 @@ pub fn parse(rest: &str, r: &Rules) -> Result<Parsed, Error> {
             decrypt(&r.encryption_key, enc).map_err(|_| invalid("cannot decrypt source path"))?;
         (dec, true, f)
     } else {
-        if segs[i] == "plain" {
+        let plain = segs[i] == "plain";
+        if plain {
             i += 1;
         }
         if r.require_encrypted {
             return Err(invalid("this site only accepts encrypted source paths"));
         }
         let joined = segs[i..].join("/");
-        let (raw, f) = split_format(&joined);
-        let path = path_unescape(raw).ok_or_else(|| invalid("bad path escaping"))?;
+        let (path, f) = match base64_source(&joined).filter(|_| !plain) {
+            Some((src, ext)) => (src, parse_ext(ext)?),
+            None => {
+                let (raw, f) = split_format(&joined);
+                let path = path_unescape(raw).ok_or_else(|| invalid("bad path escaping"))?;
+                (path, f)
+            }
+        };
+        let path = if is_absolute(&path) {
+            r.origin
+                .as_ref()
+                .ok_or_else(|| invalid("absolute source URLs are not enabled"))?
+                .relative(&path)?
+        } else {
+            path
+        };
         (path, false, f)
     };
     if fmt != Type::Unknown {
@@ -178,6 +197,28 @@ pub fn parse(rest: &str, r: &Rules) -> Result<Parsed, Error> {
         path,
         encrypted,
     })
+}
+
+/// Decodes imgproxy's "{base64url URL}[.ext]", which may be split by '/'. Only absolute URLs
+/// count, so a file name that happens to be valid base64 stays a path.
+fn base64_source(s: &str) -> Option<(String, Option<&str>)> {
+    let (b64, ext) = match s.split_once('.') {
+        Some((a, b)) => (a, Some(b)),
+        None => (s, None),
+    };
+    let src = String::from_utf8(b64_arg(&b64.replace('/', ""))?).ok()?;
+    is_absolute(&src).then_some((src, ext))
+}
+
+fn parse_ext(ext: Option<&str>) -> Result<Type, Error> {
+    let Some(ext) = ext else {
+        return Ok(Type::Unknown);
+    };
+    let t = Type::parse(ext);
+    if !t.can_save() {
+        return Err(invalid(format!("unsupported output format {ext:?}")));
+    }
+    Ok(t)
 }
 
 /// Separates a trailing "@fmt" from the path.
@@ -864,6 +905,63 @@ mod tests {
         assert!(p.encrypted);
         assert_eq!(p.options.format, Type::Png);
         assert!(parse("w:100/secret/dir/a.jpg", &r).is_err());
+    }
+
+    #[test]
+    fn absolute_sources() {
+        let r = Rules {
+            origin: Some(Origin::Http(
+                url::Url::parse("https://a.com/media").unwrap(),
+            )),
+            ..Default::default()
+        };
+        let b64 = B64.encode("https://a.com/media/dir/a.jpg");
+        let (b1, b2) = b64.split_at(16);
+        for (input, format) in [
+            (
+                "w:100/plain/https://a.com/media/dir/a.jpg".into(),
+                Type::Unknown,
+            ),
+            (
+                "w:100/plain/https://a.com/media/dir/a.jpg@webp".into(),
+                Type::WebP,
+            ),
+            (
+                "w:100/plain/https%3A%2F%2Fa.com%2Fmedia%2Fdir%2Fa.jpg@webp".into(),
+                Type::WebP,
+            ),
+            (format!("w:100/{b64}"), Type::Unknown),
+            (format!("w:100/{b1}/{b2}"), Type::Unknown),
+            (format!("w:100/{b1}/{b2}.webp"), Type::WebP),
+        ] {
+            let p = parse(&input, &r).unwrap_or_else(|e| panic!("parse({input}): {e}"));
+            assert_eq!(p.path, "dir/a.jpg", "{input}");
+            assert_eq!(p.options.format, format, "{input}");
+        }
+
+        let outside = B64.encode("https://evil.com/media/a.jpg");
+        let no_origin = Rules::default();
+        let enc_only = Rules {
+            require_encrypted: true,
+            ..r.clone()
+        };
+        for (input, rules) in [
+            (outside, &r),
+            (format!("{b64}.exe"), &r),
+            (b64.clone(), &no_origin),
+            (b64.clone(), &enc_only),
+            ("plain/https://a.com/media/a.jpg".into(), &enc_only),
+        ] {
+            assert!(
+                matches!(parse(&input, rules), Err(Error::InvalidUrl(_))),
+                "{input} should fail"
+            );
+        }
+
+        for input in ["photos/cats", "YS5qcGc.jpg"] {
+            assert_eq!(parse(input, &r).unwrap().path, input);
+        }
+        assert_eq!(parse(&format!("plain/{b64}"), &r).unwrap().path, b64);
     }
 
     #[test]

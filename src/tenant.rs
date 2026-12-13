@@ -12,7 +12,7 @@ use crate::cache::Cache;
 use crate::config;
 use crate::error::{Error, Result};
 use crate::source::{Http, Local, S3, Source};
-use crate::urlopts::{self, Key, Rules};
+use crate::urlopts::{self, Key, Origin, Rules};
 use crate::vips::SharedImage;
 
 /// How long a failed watermark load is remembered.
@@ -263,6 +263,16 @@ async fn new_site(c: &config::Site) -> Result<Site, String> {
         max_result_dim: o.max_result_dim,
         require_encrypted: c.encryption.required,
         encryption_key: hex_decode(&c.encryption.key),
+        origin: Some(match c.source.kind.as_str() {
+            "local" => Origin::Local,
+            "s3" => Origin::S3 {
+                bucket: c.source.bucket.clone(),
+                prefix: c.source.prefix.clone(),
+            },
+            _ => Origin::Http(
+                url::Url::parse(&c.source.base_url).map_err(|e| format!("base_url: {e}"))?,
+            ),
+        }),
         ..Default::default()
     };
     for n in &o.allowed_options {

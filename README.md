@@ -47,7 +47,25 @@ Full table, method and the images each server returned, side by side: [bench/res
 
 # Imgproxy Compatible
 
-URLs and signatures are imgproxy-compatible. Encrypted paths (`/enc/`) use AES-256-GCM and are not imgproxy-compatible; generate them with `tiamat sign -encrypt`
+Put your imgproxy key and salt (same hex values) in `signing.keys` and its signed URLs keep working, as long as the image is inside the site's source:
+
+| Source | Accepted, plain or base64 |
+|---|---|
+| `http` | URLs below `base_url` |
+| `s3` | `s3://{bucket}/{prefix}/...` |
+| `local` | `local:///...`, relative to `root` |
+
+Any other source URL gets 400.
+
+**Rotating keys:** `signing.keys` is a list and any pair verifies. Add the new pair to Tiamat and imgproxy, switch whatever signs your URLs, then remove the old pair once the old URLs are out of use. `tiamat sign` uses the first pair.
+
+**Not compatible:**
+
+- Encrypted paths: `/enc/` uses AES-256-GCM; generate them with `tiamat sign -encrypt`.
+- `/info` signatures, which are kept separate from image signatures.
+- Source URLs with a query string, and relative base64 sources (`IMGPROXY_BASE_URL`).
+- Truncated signatures (`IMGPROXY_SIGNATURE_SIZE`).
+- Options missing from the [table below](#url).
 
 # URL builders
 
