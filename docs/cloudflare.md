@@ -58,7 +58,9 @@ curl "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/purge_cache" \
 
 ## Other CDNs
 
-Fastly and CloudFront honour `Vary: Accept`. For Fastly tags set `cache_tag_header: Surrogate-Key`.
+Fastly honours `Vary: Accept`. For tags set `cache_tag_header: Surrogate-Key`.
+
+CloudFront does not vary on `Accept` by itself: add `Accept` to the **cache policy**. Forwarding it only in an origin request policy can serve a cached AVIF to browsers that can't decode it. Alternatively, set `?fmt=` at the edge (as in 2B) and include `fmt` in the cache policy's query strings.
 
 ## Check
 
