@@ -559,6 +559,7 @@ impl Req<'_> {
         }
         let wm = match self.watermark().await {
             Ok(w) => w,
+            Err(e) if !self.opts.watermark.image.is_empty() => return Err(e),
             Err(e) => {
                 // Fail closed with a 500 + no-store.
                 log::warn(
@@ -723,16 +724,19 @@ impl Req<'_> {
     async fn watermark(&self) -> Result<Option<WatermarkSpec>> {
         let cfg = &self.site.opts.watermark;
         let uw = &self.opts.watermark;
-        let mut enabled = cfg.enabled;
-        if uw.set {
-            enabled = !uw.disabled;
-        }
-        let mut text = cfg.text.clone();
-        if !uw.text.is_empty() {
-            text = uw.text.clone();
-            enabled = true;
-        }
-        if !enabled || (text.is_empty() && cfg.image.is_empty()) {
+        let enabled = if uw.set {
+            !uw.disabled
+        } else {
+            cfg.enabled || !uw.text.is_empty() || !uw.image.is_empty()
+        };
+        let text = if !uw.image.is_empty() {
+            String::new()
+        } else if !uw.text.is_empty() {
+            uw.text.clone()
+        } else {
+            cfg.text.clone()
+        };
+        if !enabled || (text.is_empty() && uw.image.is_empty() && cfg.image.is_empty()) {
             return Ok(None);
         }
         let mut spec = WatermarkSpec {
@@ -747,10 +751,17 @@ impl Req<'_> {
             }),
             opacity: cfg.opacity,
             position: cfg.position.clone(),
-            x: cfg.offset_x,
-            y: cfg.offset_y,
+            x: cfg.offset_x as f64,
+            y: cfg.offset_y as f64,
             scale: cfg.scale,
+            width: uw.width,
+            height: uw.height,
+            rotate: uw.rotate,
+            shadow: uw.shadow,
         };
+        if uw.width > 0 || uw.height > 0 {
+            spec.scale = 0.0;
+        }
         if uw.set {
             if uw.opacity > 0.0 {
                 spec.opacity = uw.opacity;
@@ -758,7 +769,7 @@ impl Req<'_> {
             if !uw.position.is_empty() {
                 spec.position = uw.position.clone();
             }
-            if uw.x != 0 || uw.y != 0 {
+            if uw.x != 0.0 || uw.y != 0.0 {
                 (spec.x, spec.y) = (uw.x, uw.y);
             }
             if uw.scale > 0.0 {
@@ -775,11 +786,15 @@ impl Req<'_> {
             return Ok(Some(spec));
         }
         let site = self.site.clone();
-        let img = self
-            .site
-            .watermark_image(load_watermark(site, cfg.image.clone()))
-            .await?;
-        spec.image = Some(img);
+        spec.image = Some(if uw.image.is_empty() {
+            self.site
+                .watermark_image(load_watermark(site, cfg.image.clone()))
+                .await?
+        } else {
+            self.site
+                .url_watermark(&uw.image, load_watermark(site, uw.image.clone()))
+                .await?
+        });
         Ok(Some(spec))
     }
 
@@ -1043,7 +1058,7 @@ async fn load_watermark(site: Arc<Site>, p: String) -> Result<crate::vips::Share
             .source
             .open(&source::Request {
                 path: clean,
-                ..Default::default()
+                header: site.source_headers(&HeaderMap::new()).0,
             })
             .await?;
         source::read_all(&mut body, Bytes::new(), meta.size, 10 << 20).await
@@ -1051,7 +1066,7 @@ async fn load_watermark(site: Arc<Site>, p: String) -> Result<crate::vips::Share
     let data = tokio::time::timeout(Duration::from_secs(15), fetch)
         .await
         .map_err(|_| Error::Internal("watermark fetch timeout".into()))??;
-    tokio::task::spawn_blocking(move || process::load_watermark(&data))
+    tokio::task::spawn_blocking(move || process::load_watermark(&data, &site.opts))
         .await
         .map_err(Error::internal)?
 }

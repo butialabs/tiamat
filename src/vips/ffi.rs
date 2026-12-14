@@ -114,6 +114,9 @@ unsafe extern "C" {
         y: c_int,
         mode: c_int,
     ) -> c_int;
+    pub fn tm_rotate(i: Img, out: Out, angle: c_double) -> c_int;
+    pub fn tm_shadow(i: Img, out: Out, sigma: c_double) -> c_int;
+    pub fn tm_copy_memory(i: Img, out: Out) -> c_int;
     pub fn tm_replicate(i: Img, out: Out, across: c_int, down: c_int) -> c_int;
     pub fn tm_text(out: Out, markup: *const c_char, font: *const c_char, dpi: c_int) -> c_int;
     pub fn tm_arrayjoin(i: *mut Img, n: c_int, out: Out) -> c_int;

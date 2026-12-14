@@ -245,6 +245,7 @@ pub fn process(data: &[u8], p: &Params) -> Result<ProcessResult> {
         prescale,
         lock_crop: false,
         crop_off: None,
+        overlay: None,
     };
     if animated {
         img = fp.animated(&img)?;
@@ -528,12 +529,14 @@ fn encode_video(p: &Params, img: &Image, animated: bool, kind: Type) -> Result<P
 }
 
 /// Loads an image for the watermark (sRGB, kept for the lifetime of the site).
-pub fn load_watermark(data: &[u8]) -> Result<vips::SharedImage> {
+pub fn load_watermark(data: &[u8], s: &config::Options) -> Result<vips::SharedImage> {
     let t = Type::detect(data);
     if t == Type::Unknown || t.is_video() {
         return Err(Error::Unsupported);
     }
-    let mut img = Image::load(t, data, LoadOptions::default())?;
+    let mut img = load_header(data, t, 0)?;
+    check_limits(&img, t, s)?;
+    img.auto_rotate()?;
     img.to_srgb()?;
     Ok(vips::SharedImage::new(img))
 }

@@ -146,11 +146,21 @@ pub struct Watermark {
     pub disabled: bool,
     pub opacity: f64,
     pub position: String,
-    pub x: i32,
-    pub y: i32,
+    /// px, or a fraction of the result between -1 and 1; spacing for "re" and "ch".
+    pub x: f64,
+    pub y: f64,
     pub scale: f64,
     /// Per-request text.
     pub text: String,
+    /// Path in the site source.
+    pub image: String,
+    /// Box to fit in, 0 = auto.
+    pub width: i32,
+    pub height: i32,
+    /// Clockwise degrees.
+    pub rotate: f64,
+    /// Blur sigma, 0 = none.
+    pub shadow: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -343,8 +353,21 @@ impl Options {
         let w = &self.watermark;
         let _ = write!(
             b,
-            "wm:{}:{}:{}:{}:{}:{}:{}:{:?}|q:{}|fq:",
-            w.set, w.disabled, w.opacity, w.position, w.x, w.y, w.scale, w.text, self.quality
+            "wm:{}:{}:{}:{}:{}:{}:{}:{:?}:{:?}:{}:{}:{}:{}|q:{}|fq:",
+            w.set,
+            w.disabled,
+            w.opacity,
+            w.position,
+            w.x,
+            w.y,
+            w.scale,
+            w.text,
+            w.image,
+            w.width,
+            w.height,
+            w.rotate,
+            w.shadow,
+            self.quality
         );
         for (t, q) in &self.format_quality {
             let _ = write!(b, "{t}={q},");

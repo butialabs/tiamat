@@ -19,9 +19,26 @@ pub struct WatermarkSpec {
     pub color: urlopts::Color,
     pub opacity: f64,
     pub position: String,
-    pub x: i32,
-    pub y: i32,
+    /// Offsets; spacing for "re" and "ch".
+    pub x: f64,
+    pub y: f64,
+    /// Fraction of the result width; 0 = use width and height.
     pub scale: f64,
+    /// Box to fit in, 0 = auto.
+    pub width: i32,
+    pub height: i32,
+    /// Clockwise degrees.
+    pub rotate: f64,
+    /// Blur sigma, 0 = none.
+    pub shadow: f64,
+}
+
+pub(super) struct Overlay {
+    w: i32,
+    h: i32,
+    img: Image,
+    x: i32,
+    y: i32,
 }
 
 pub(super) struct FrameProcessor<'a, 'p> {
@@ -31,6 +48,8 @@ pub(super) struct FrameProcessor<'a, 'p> {
     /// Reuse the first frame's crop so framing does not jitter.
     pub lock_crop: bool,
     pub crop_off: Option<(i32, i32)>,
+    /// Reused by frames of the same size.
+    pub overlay: Option<Overlay>,
 }
 
 impl FrameProcessor<'_, '_> {
@@ -362,56 +381,95 @@ impl FrameProcessor<'_, '_> {
         let Some(spec) = &self.p.watermark else {
             return Ok(());
         };
-        let mut wm = if !spec.text.is_empty() {
-            let markup = format!(
-                r##"<span foreground="#{:02x}{:02x}{:02x}">{}</span>"##,
-                spec.color.r,
-                spec.color.g,
-                spec.color.b,
-                escape_html(&spec.text)
-            );
-            Image::text(&markup, &spec.font, (72.0 * self.p.opts.dpr).round() as i32)?
-        } else if let Some(i) = &spec.image {
-            i.try_clone()?
-        } else {
+        let (w, h) = (img.width(), img.height());
+        if self.overlay.as_ref().is_none_or(|o| (o.w, o.h) != (w, h)) {
+            let mut o = self.build_overlay(spec, w, h)?;
+            if self.lock_crop {
+                o.img.render()?;
+            }
+            self.overlay = Some(o);
+        }
+        let Some(o) = &self.overlay else {
             return Ok(());
         };
-
-        let (w, h) = (img.width(), img.height());
-        if spec.scale > 0.0 {
-            let s = spec.scale * w as f64 / wm.width() as f64;
-            wm.resize(s, s)?;
-        }
-        if wm.width() > w || wm.height() > h {
-            let s = (w as f64 / wm.width() as f64).min(h as f64 / wm.height() as f64);
-            wm.resize(s, s)?;
-        }
-        wm.opacity(spec.opacity)?;
-        let (mut x, mut y) = (0, 0);
-        if spec.position == "re" {
-            let across = (w as f64 / wm.width() as f64).ceil() as i32;
-            let down = (h as f64 / wm.height() as f64).ceil() as i32;
-            wm.replicate(across, down)?;
-            wm.extract(0, 0, w, h)?;
-        } else {
-            let dpr = self.p.opts.dpr;
-            let g = GravityType::parse(&spec.position).unwrap_or_default();
-            (x, y) = directional(
-                g,
-                w,
-                h,
-                wm.width(),
-                wm.height(),
-                offset_px(spec.x as f64, w, dpr),
-                offset_px(spec.y as f64, h, dpr),
-            );
-        }
         let had_alpha = img.has_alpha();
-        img.composite(&wm, x, y, BlendMode::Over)?;
+        img.composite(&o.img, o.x, o.y, BlendMode::Over)?;
         if !had_alpha {
             img.drop_alpha()?;
         }
         Ok(())
+    }
+
+    fn build_overlay(&self, spec: &WatermarkSpec, w: i32, h: i32) -> Result<Overlay> {
+        let dpr = self.p.opts.dpr;
+        let mut wm = match &spec.image {
+            Some(i) if spec.text.is_empty() => i.try_clone()?,
+            _ => {
+                let markup = format!(
+                    r##"<span foreground="#{:02x}{:02x}{:02x}">{}</span>"##,
+                    spec.color.r,
+                    spec.color.g,
+                    spec.color.b,
+                    escape_html(&spec.text)
+                );
+                Image::text(&markup, &spec.font, (72.0 * dpr).round() as i32)?
+            }
+        };
+        wm.ensure_alpha()?;
+
+        let long = w.max(h);
+        let grows = spec.rotate != 0.0 || spec.shadow > 0.0;
+        let (max_w, max_h) = if grows { (long, long) } else { (w, h) };
+        let (mw, mh) = (wm.width() as f64, wm.height() as f64);
+        let mut s = 1.0;
+        if spec.scale > 0.0 {
+            s = spec.scale * w as f64 / mw;
+        } else if spec.width > 0 || spec.height > 0 {
+            let side = |v: i32, m: f64| match v {
+                0 => f64::INFINITY,
+                v => v as f64 * dpr / m,
+            };
+            s = side(spec.width, mw).min(side(spec.height, mh));
+        }
+        scale_by(&mut wm, s.min(max_w as f64 / mw).min(max_h as f64 / mh))?;
+
+        if spec.rotate % 90.0 != 0.0 {
+            wm.rotate_any(spec.rotate)?;
+        } else if spec.rotate != 0.0 {
+            wm.rotate(spec.rotate as i32)?;
+        }
+        if spec.shadow > 0.0 {
+            wm.shadow((spec.shadow * dpr).min(long as f64 / 4.0))?;
+        }
+        let fit = (w as f64 / wm.width() as f64).min(h as f64 / wm.height() as f64);
+        scale_by(&mut wm, fit.min(1.0))?;
+
+        let (ox, oy) = (offset_px(spec.x, w, dpr), offset_px(spec.y, h, dpr));
+        let (mut x, mut y) = (0, 0);
+        if matches!(spec.position.as_str(), "re" | "ch") {
+            let (mut tw, mut th) = (wm.width() + ox.clamp(0, w), wm.height() + oy.clamp(0, h));
+            if spec.position == "ch" {
+                let mark = wm.try_clone()?;
+                wm.embed(0, 0, 2 * tw, 2 * th, Color::default())?;
+                wm.composite(&mark, tw, th, BlendMode::Over)?;
+                (tw, th) = (2 * tw, 2 * th);
+            } else if (tw, th) != (wm.width(), wm.height()) {
+                wm.embed(0, 0, tw, th, Color::default())?;
+            }
+            wm.replicate((w + tw - 1) / tw, (h + th - 1) / th)?;
+            wm.extract(0, 0, w, h)?;
+        } else {
+            let g = GravityType::parse(&spec.position).unwrap_or_default();
+            (x, y) = directional(g, w, h, wm.width(), wm.height(), ox, oy);
+        }
+        wm.opacity(spec.opacity)?;
+        Ok(Overlay {
+            w,
+            h,
+            img: wm,
+            x,
+            y,
+        })
     }
 
     /// Video frames are opaque with even dimensions (yuv420p).
@@ -436,4 +494,16 @@ impl FrameProcessor<'_, '_> {
         }
         Ok(())
     }
+}
+
+/// Resizes to at least 1 px per side.
+fn scale_by(img: &mut Image, s: f64) -> Result<()> {
+    if (s - 1.0).abs() < 1e-6 {
+        return Ok(());
+    }
+    let (hs, vs) = (
+        s.max(1.0 / img.width() as f64),
+        s.max(1.0 / img.height() as f64),
+    );
+    Ok(img.resize(hs, vs)?)
 }

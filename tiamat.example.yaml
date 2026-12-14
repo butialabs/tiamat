@@ -86,7 +86,7 @@ sites:
         enabled: true
         image: brand/logo.png            # path in the site source
         opacity: 0.5
-        position: soea                   # "re" repeats
+        position: soea                   # "re" tiles, "ch" chessboard
         scale: 0.2                       # fraction of result width
       fallback: placeholders/no-image.jpg
       cors_origin: "*"

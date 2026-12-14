@@ -29,6 +29,8 @@ check "200 image/jpeg" ambiente.com "/i/_/w:200/samples/example.jpg"
 check "200 image/jpeg" i.teste.com "/i/_/w:200/plain/local:///samples/example.jpg"
 check "200 image/jpeg" i.site.com "$(sign site 'w:200/plain/s3://site-media/uploads/samples/example.jpg@jpg')"
 check "400"            i.site.com "$(sign site 'w:200/plain/s3://other/uploads/samples/example.jpg@jpg')"
+check "200 image/jpeg" i.site.com "$(sign site 'w:200/wmu:czM6Ly9zaXRlLW1lZGlhL3VwbG9hZHMvd20vbG9nby5wbmc/wmr:45/samples/example.jpg@jpg')"
+check "400"            i.site.com "$(sign site 'w:200/wmu:czM6Ly9vdGhlci91cGxvYWRzL3dtL2xvZ28ucG5n/samples/example.jpg@jpg')"
 check "404"            other.com "/i/_/w:200/samples/example.jpg"
 
 check "200 image/avif" i.site.com "$S?fmt=avif"

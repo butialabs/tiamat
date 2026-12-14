@@ -1,11 +1,13 @@
 //! Builds live sites from the configuration and resolves Host + path.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use http::{HeaderMap, HeaderName, HeaderValue};
+use lru::LruCache;
 use sha2::{Digest, Sha256};
 
 use crate::cache::Cache;
@@ -17,6 +19,10 @@ use crate::vips::SharedImage;
 
 /// How long a failed watermark load is remembered.
 pub static WATERMARK_RETRY_MS: AtomicU64 = AtomicU64::new(10_000);
+
+/// `wmu` images cached per site, and the pixel limit for each.
+const URL_WATERMARKS: NonZeroUsize = NonZeroUsize::new(16).unwrap();
+const URL_WATERMARK_MAX_PIXELS: i64 = 1_000_000;
 
 #[derive(Default)]
 struct WmState {
@@ -37,6 +43,7 @@ pub struct Site {
     /// Hash of output-affecting options, part of cache keys.
     pub policy_digest: String,
     wm: tokio::sync::Mutex<WmState>,
+    url_wm: Mutex<LruCache<String, Arc<SharedImage>>>,
 }
 
 impl Site {
@@ -71,10 +78,28 @@ impl Site {
         }
     }
 
+    pub async fn url_watermark<F>(&self, path: &str, load: F) -> Result<Arc<SharedImage>>
+    where
+        F: Future<Output = Result<SharedImage>>,
+    {
+        if let Some(i) = self.url_wm.lock().unwrap().get(path) {
+            return Ok(i.clone());
+        }
+        let img = Arc::new(load.await?);
+        if img.width() as i64 * img.height() as i64 <= URL_WATERMARK_MAX_PIXELS {
+            self.url_wm
+                .lock()
+                .unwrap()
+                .put(path.to_owned(), img.clone());
+        }
+        Ok(img)
+    }
+
     async fn close(&self) {
         let mut st = self.wm.lock().await;
         st.closed = true;
         st.img = None;
+        self.url_wm.lock().unwrap().clear();
     }
 
     /// Origin headers; the bool reports whether any client value was forwarded.
@@ -296,6 +321,7 @@ async fn new_site(c: &config::Site) -> Result<Site, String> {
     // Validate presets eagerly so a typo fails at load, not per request.
     let only = Rules {
         presets: rules.presets.clone(),
+        origin: rules.origin.clone(),
         ..Default::default()
     };
     for name in o.presets.keys() {
@@ -314,6 +340,7 @@ async fn new_site(c: &config::Site) -> Result<Site, String> {
         unsigned: c.signing.allow_unsigned,
         rules,
         wm: Default::default(),
+        url_wm: Mutex::new(LruCache::new(URL_WATERMARKS)),
     })
 }
 

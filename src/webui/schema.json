@@ -649,17 +649,20 @@
       "nowe",
       "soea",
       "sowe",
-      "re"
+      "re",
+      "ch"
      ],
-     "help": "Compass point; re repeats the mark."
+     "help": "Compass point; re tiles the mark, ch as a chessboard."
     },
     {
      "key": "offset_x",
-     "type": "int"
+     "type": "int",
+     "help": "Pixels; spacing between marks for re and ch."
     },
     {
      "key": "offset_y",
-     "type": "int"
+     "type": "int",
+     "help": "Pixels; spacing between marks for re and ch."
     },
     {
      "key": "scale",

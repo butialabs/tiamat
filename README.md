@@ -66,6 +66,7 @@ Any other source URL gets 400.
 - Source URLs with a query string, and relative base64 sources (`IMGPROXY_BASE_URL`).
 - Truncated signatures (`IMGPROXY_SIGNATURE_SIZE`).
 - Options missing from the [table below](#url).
+- Watermark:** `wm` opacity replaces the site's, the default position is the site's, `wmt` uses the site's font and color without Pango markup and `wmu` only works in presets when `encryption.required` is on.
 
 # URL builders
 
@@ -139,7 +140,9 @@ Signature: `base64url(HMAC-SHA256(key, salt + "/options/path"))`, or `_` when `a
 | `t`, `pd` | `t:10`, `pd:10:20` | trim, padding (CSS order) |
 | `rot`, `fl`, `bg` | `rot:90`, `fl:1:0`, `bg:ffffff` | |
 | `bl`, `sh`, `pix`, `br`, `co`, `sa`, `gs`, `rc` | `bl:3`, `rc:20` | blur, sharpen, pixelate, brightness, contrast, saturation, grayscale, round corners |
-| `wm`, `wmt` | `wm:0.5:soea:10:10:0.2`, `wm:0`, `wmt:{base64url}` | site watermark (opacity, position, x, y, scale; `re` repeats), text watermark |
+| `wm` | `wm:0.5:soea:10:10:0.2`, `wm:0` | watermark: opacity, position, x, y, scale. Offsets between -1 and 1 are fractions of the result. `re` tiles, `ch` is a chessboard; x and y are then the spacing |
+| `wmu`, `wmt` | `wmu:{base64url}`, `wmt:{base64url}` | watermark image (in the site source), text |
+| `wms`, `wmr`, `wmsh` | `wms:200:0`, `wmr:45`, `wmsh:3` | watermark size (`wm` scale wins), rotation, shadow blur |
 | `q`, `fq`, `mb` | `q:75`, `fq:avif:55`, `mb:50000` | quality, per format, max bytes |
 | `f` | `f:webp`, `a.jpg@avif` | jpeg, png, webp, avif, jxl, gif, mp4, webm (video needs `gif_to_mp4`) |
 | `sm` | `sm:0` | keep metadata |

@@ -64,6 +64,10 @@ pub fn canonical_name(n: &str) -> Option<&'static str> {
         "round_corner" | "rc" => "round_corner",
         "watermark" | "wm" => "watermark",
         "watermark_text" | "wmt" => "watermark_text",
+        "watermark_url" | "wmu" => "watermark_url",
+        "watermark_size" | "wms" => "watermark_size",
+        "watermark_rotate" | "wm_rot" | "wmr" => "watermark_rotate",
+        "watermark_shadow" | "wmsh" => "watermark_shadow",
         "quality" | "q" => "quality",
         "format_quality" | "fq" => "format_quality",
         "max_bytes" | "mb" => "max_bytes",
@@ -121,6 +125,9 @@ pub fn parse(rest: &str, r: &Rules) -> Result<Parsed, Error> {
     if i >= segs.len() {
         return Err(invalid("missing source path"));
     }
+    if is_absolute(&o.watermark.image) {
+        o.watermark.image = from_origin(r, &o.watermark.image)?;
+    }
 
     let (path, encrypted, fmt) = if segs[i] == "enc" {
         if r.encryption_key.is_empty() {
@@ -149,10 +156,7 @@ pub fn parse(rest: &str, r: &Rules) -> Result<Parsed, Error> {
             }
         };
         let path = if is_absolute(&path) {
-            r.origin
-                .as_ref()
-                .ok_or_else(|| invalid("absolute source URLs are not enabled"))?
-                .relative(&path)?
+            from_origin(r, &path)?
         } else {
             path
         };
@@ -197,6 +201,14 @@ pub fn parse(rest: &str, r: &Rules) -> Result<Parsed, Error> {
         path,
         encrypted,
     })
+}
+
+/// Absolute source URL to site source path.
+fn from_origin(r: &Rules, src: &str) -> Result<String, Error> {
+    r.origin
+        .as_ref()
+        .ok_or_else(|| invalid("absolute source URLs are not enabled"))?
+        .relative(src)
 }
 
 /// Decodes imgproxy's "{base64url URL}[.ext]", which may be split by '/'. Only absolute URLs
@@ -258,6 +270,9 @@ fn apply_option(
                 "option {:?} is not allowed for this site",
                 parts[0]
             )));
+        }
+        if r.require_encrypted && name == "watermark_url" {
+            return Err(invalid("this site only accepts encrypted source paths"));
         }
     }
     if name == "preset" {
@@ -432,6 +447,22 @@ fn run_option(o: &mut Options, name: &str, a: &[&str]) -> Res {
                 _ => return Err("text must be base64url (max 256 bytes)".into()),
             }
         }
+        "watermark_url" => {
+            need(a, 1, 1)?;
+            o.watermark.image = b64_arg(a[0])
+                .and_then(|p| String::from_utf8(p).ok())
+                .ok_or("watermark must be a base64url encoded path or URL")?;
+        }
+        "watermark_size" => {
+            need(a, 1, 2)?;
+            o.watermark.width = non_neg(arg_int(a, 0))?;
+            o.watermark.height = non_neg(arg_int(a, 1))?;
+        }
+        "watermark_rotate" => {
+            need(a, 1, 1)?;
+            o.watermark.rotate = arg_float(a, 0)?.rem_euclid(360.0);
+        }
+        "watermark_shadow" => o.watermark.shadow = float_in(a, 0.0, 100.0)?,
         "quality" => {
             need(a, 1, 1)?;
             o.quality = arg_int(a, 0)?;
@@ -633,7 +664,7 @@ fn opt_padding(o: &mut Options, a: &[&str]) -> Res {
 }
 
 pub(crate) fn valid_watermark_position(p: &str) -> bool {
-    p == "re" || GravityType::parse(p).is_some_and(GravityType::is_directional)
+    matches!(p, "re" | "ch") || GravityType::parse(p).is_some_and(GravityType::is_directional)
 }
 
 /// watermark:opacity:position:x:y:scale; opacity 0 disables it.
@@ -652,8 +683,8 @@ fn opt_watermark(o: &mut Options, a: &[&str]) -> Res {
             return Err(format!("unknown watermark position {:?}", w.position));
         }
     }
-    w.x = arg_int(a, 2)?;
-    w.y = arg_int(a, 3)?;
+    w.x = arg_float(a, 2)?;
+    w.y = arg_float(a, 3)?;
     w.scale = arg_float(a, 4)?;
     if !(0.0..=1.0).contains(&w.scale) {
         return Err("scale must be in [0, 1]".into());
@@ -962,6 +993,85 @@ mod tests {
             assert_eq!(parse(input, &r).unwrap().path, input);
         }
         assert_eq!(parse(&format!("plain/{b64}"), &r).unwrap().path, b64);
+    }
+
+    #[test]
+    fn watermark_options() {
+        let r = Rules {
+            origin: Some(Origin::Http(
+                url::Url::parse("https://a.com/media").unwrap(),
+            )),
+            ..Default::default()
+        };
+        let wm = |s: &str| {
+            parse(&format!("{s}/a.jpg"), &r)
+                .unwrap_or_else(|e| panic!("{s}: {e}"))
+                .options
+                .watermark
+        };
+        let w = wm("wm:0.5:ch:0.05:-10:0.2");
+        assert_eq!((w.position.as_str(), w.x, w.y), ("ch", 0.05, -10.0));
+        for src in ["wm/logo.png", "https://a.com/media/wm/logo.png"] {
+            for name in ["wmu", "watermark_url"] {
+                let w = wm(&format!("{name}:{}", B64.encode(src)));
+                assert_eq!(w.image, "wm/logo.png", "{src}");
+            }
+        }
+        let w = wm("wms:100");
+        assert_eq!((w.width, w.height), (100, 0));
+        let w = wm("watermark_size::50");
+        assert_eq!((w.width, w.height), (0, 50));
+        for name in ["wmr", "wm_rot", "watermark_rotate"] {
+            assert_eq!(wm(&format!("{name}:-45")).rotate, 315.0, "{name}");
+        }
+        assert_eq!(wm("wmsh:2.5").shadow, 2.5);
+
+        let outside = format!("wmu:{}", B64.encode("https://evil.com/media/a.png"));
+        for bad in [
+            outside.as_str(),
+            "wmu:***",
+            "wms:-1:0",
+            "wmr:x",
+            "wmsh:-1",
+            "wmsh:101",
+            "wm:0.5:xx",
+        ] {
+            assert!(
+                matches!(
+                    parse(&format!("{bad}/a.jpg"), &r),
+                    Err(Error::InvalidUrl(_))
+                ),
+                "{bad} should fail"
+            );
+        }
+
+        let mut seen = HashSet::new();
+        for s in ["wmu:YQ", "wmu:Yg", "wms:1:0", "wms:0:1", "wmr:1", "wmsh:1"] {
+            let o = parse(&format!("{s}/a.jpg"), &r).unwrap().options;
+            assert!(seen.insert(o.canonical()), "{s} collides");
+        }
+    }
+
+    #[test]
+    fn watermark_url_rules() {
+        let url = format!("wmu:{}", B64.encode("wm/logo.png"));
+        let enc = encrypt(&key(), "a.jpg").unwrap();
+        let r = Rules {
+            encryption_key: key(),
+            require_encrypted: true,
+            presets: presets(&[("mark", &url)]),
+            ..Default::default()
+        };
+        assert!(parse(&format!("{url}/enc/{enc}"), &r).is_err());
+        let p = parse(&format!("pr:mark/enc/{enc}"), &r).unwrap();
+        assert_eq!(p.options.watermark.image, "wm/logo.png");
+
+        let r = Rules {
+            allowed_options: ["watermark".to_string()].into(),
+            ..Default::default()
+        };
+        assert!(parse("wm:1/a.jpg", &r).is_ok());
+        assert!(parse(&format!("{url}/a.jpg"), &r).is_err());
     }
 
     #[test]

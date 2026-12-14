@@ -244,7 +244,7 @@ fn watermark_text_and_image() {
     let site = config::Options::default();
     let parsed = parse("rs:fill:300:200/a.jpg@png", &Rules::default()).unwrap();
     let jpg = fixture("example.jpg");
-    let logo = load_watermark(&fixture("../wm/logo.png")).unwrap();
+    let logo = load_watermark(&fixture("../wm/logo.png"), &site).unwrap();
     for spec in [
         WatermarkSpec {
             image: None,
@@ -258,9 +258,13 @@ fn watermark_text_and_image() {
             },
             opacity: 0.5,
             position: "soea".into(),
-            x: 0,
-            y: 0,
+            x: 0.0,
+            y: 0.0,
             scale: 0.0,
+            width: 0,
+            height: 0,
+            rotate: 0.0,
+            shadow: 0.0,
         },
         WatermarkSpec {
             image: Some(std::sync::Arc::new(logo)),
@@ -274,15 +278,162 @@ fn watermark_text_and_image() {
             },
             opacity: 1.0,
             position: "re".into(),
-            x: 0,
-            y: 0,
+            x: 0.0,
+            y: 0.0,
             scale: 0.2,
+            width: 0,
+            height: 0,
+            rotate: 0.0,
+            shadow: 0.0,
         },
     ] {
         let mut p = Params::new(&parsed.options, &site, Type::Jpeg, Ctx::background());
         p.watermark = Some(spec);
         let r = process(&jpg, &p).unwrap();
         assert_eq!((r.width, r.height), (300, 200));
+    }
+}
+
+/// Opaque blue mark at the top left.
+fn blue_mark(w: i32, h: i32) -> WatermarkSpec {
+    init();
+    let img = load_watermark(&svg_color(w, h, 0x0000ff), &config::Options::default()).unwrap();
+    WatermarkSpec {
+        image: Some(Arc::new(img)),
+        text: String::new(),
+        font: String::new(),
+        color: crate::urlopts::Color {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 255,
+        },
+        opacity: 1.0,
+        position: "nowe".into(),
+        x: 0.0,
+        y: 0.0,
+        scale: 0.0,
+        width: 0,
+        height: 0,
+        rotate: 0.0,
+        shadow: 0.0,
+    }
+}
+
+/// Marks a 200x100 white PNG and returns a pixel reader.
+fn marked(w: i32, h: i32, edit: impl Fn(&mut WatermarkSpec)) -> impl Fn(i32, i32) -> [u8; 3] {
+    let mut spec = blue_mark(w, h);
+    edit(&mut spec);
+    let site = config::Options::default();
+    let o = parse("f:png/a.svg", &Rules::default()).unwrap().options;
+    let mut p = Params::new(&o, &site, Type::Svg, Ctx::background());
+    p.watermark = Some(spec);
+    let r = process(&svg_color(200, 100, 0xffffff), &p).unwrap();
+    assert_eq!((r.width, r.height), (200, 100));
+    let mut img = Image::load(Type::Png, &r.data, LoadOptions::default()).unwrap();
+    img.drop_alpha().unwrap();
+    let px = img.raw_bytes().unwrap();
+    move |x, y| {
+        let i = ((y * 200 + x) * 3) as usize;
+        [px[i], px[i + 1], px[i + 2]]
+    }
+}
+
+const BLUE: [u8; 3] = [0, 0, 255];
+const WHITE: [u8; 3] = [255, 255, 255];
+
+#[test]
+fn watermark_tiles() {
+    // 20x10 marks, 20 px (10%) and 10 px apart.
+    let at = marked(20, 10, |s| {
+        (s.position, s.x, s.y) = ("re".into(), 0.1, 10.0);
+    });
+    for (x, y, want) in [
+        (10, 5, BLUE),
+        (30, 5, WHITE),
+        (50, 5, BLUE),
+        (10, 15, WHITE),
+        (10, 25, BLUE),
+    ] {
+        assert_eq!(at(x, y), want, "re {x},{y}");
+    }
+    let at = marked(20, 10, |s| s.position = "ch".into());
+    for (x, y, want) in [
+        (10, 5, BLUE),
+        (30, 5, WHITE),
+        (10, 15, WHITE),
+        (30, 15, BLUE),
+        (50, 5, BLUE),
+        (190, 95, BLUE),
+    ] {
+        assert_eq!(at(x, y), want, "ch {x},{y}");
+    }
+}
+
+#[test]
+fn watermark_size_and_offsets() {
+    let at = marked(20, 10, |s| s.width = 80);
+    assert_eq!((at(75, 35), at(85, 5), at(5, 45)), (BLUE, WHITE, WHITE));
+    // Bounded by the canvas.
+    let at = marked(10, 10, |s| s.width = i32::MAX);
+    assert_eq!((at(95, 95), at(105, 50)), (BLUE, WHITE));
+    let _ = marked(200, 2, |s| s.width = 1);
+    let at = marked(20, 10, |s| (s.x, s.y) = (0.5, 0.5));
+    assert_eq!((at(110, 55), at(90, 55)), (BLUE, WHITE));
+}
+
+#[test]
+fn watermark_rotation_and_shadow() {
+    let at = marked(60, 20, |s| s.rotate = 90.0);
+    assert_eq!((at(10, 55), at(30, 10)), (BLUE, WHITE));
+
+    let at = marked(40, 40, |s| {
+        (s.position, s.rotate) = ("ce".into(), 45.0);
+    });
+    assert_eq!((at(100, 50), at(75, 25)), (BLUE, WHITE));
+    // A dark fringe would lower the blue channel.
+    for y in 0..100 {
+        for x in 0..200 {
+            assert!(at(x, y)[2] >= 250, "fringe at {x},{y}: {:?}", at(x, y));
+        }
+    }
+
+    let at = marked(40, 40, |s| {
+        (s.position, s.shadow) = ("ce".into(), 4.0);
+    });
+    assert_eq!((at(100, 50), at(60, 50)), (BLUE, WHITE));
+    let [r, g, b] = at(78, 50);
+    assert!(r == g && g == b && r < 230, "no shadow: {r},{g},{b}");
+}
+
+#[test]
+fn watermark_on_every_frame() {
+    let gif = animated_gif(100, 100, 3);
+    let site = config::Options::default();
+    let o = parse("a.gif@webp", &Rules::default()).unwrap().options;
+    let mut p = Params::new(&o, &site, Type::Gif, Ctx::background());
+    p.watermark = Some(WatermarkSpec {
+        position: "ce".into(),
+        rotate: 30.0,
+        shadow: 2.0,
+        ..blue_mark(30, 30)
+    });
+    let r = process(&gif, &p).unwrap();
+    let all = LoadOptions {
+        n: -1,
+        ..Default::default()
+    };
+    let mut img = Image::load(Type::WebP, &r.data, all).unwrap();
+    assert_eq!(img.pages(), 3);
+    img.drop_alpha().unwrap();
+    let px = img.raw_bytes().unwrap();
+    for frame in 0..3 {
+        let i = ((frame * 100 + 50) * 100 + 50) * 3;
+        assert!(
+            px[i + 2] > 200 && px[i] < 60,
+            "frame {frame}: {:?}",
+            &px[i..i + 3]
+        );
     }
 }
 

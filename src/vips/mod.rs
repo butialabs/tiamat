@@ -343,6 +343,18 @@ impl Image {
     op!(grayscale() => tm_grayscale());
     op!(to_srgb() => tm_to_srgb());
     op!(opacity(o: f64) => tm_opacity(o));
+    op!(
+        /// Any clockwise angle; the canvas grows.
+        rotate_any(angle: f64) => tm_rotate(angle)
+    );
+    op!(
+        /// Blurred black copy behind the image; the canvas grows.
+        shadow(sigma: f64) => tm_shadow(sigma)
+    );
+    op!(
+        /// Evaluates the pipeline now, once.
+        render() => tm_copy_memory()
+    );
     op!(replicate(across: i32, down: i32) => tm_replicate(across, down));
     op!(
         /// Removes metadata, optionally keeping copyright tags and the ICC profile.
@@ -464,6 +476,9 @@ impl SharedImage {
     }
     pub fn width(&self) -> i32 {
         self.0.width()
+    }
+    pub fn height(&self) -> i32 {
+        self.0.height()
     }
 }
 

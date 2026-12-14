@@ -41,6 +41,10 @@ t i.teste.com /i/_/rs:fit:400:400:0:1/samples/example.jpg@png
 t i.teste.com /i/_/w:300/t:10/rot:90/fl:1/samples/example.jpg
 t i.teste.com /i/_/c:0.5:0.5:noea/w:200/samples/example.jpg
 t i.teste.com /i/_/w:300/wmt:VGlhbWF0/samples/example.jpg
+t i.teste.com /i/_/w:300/wmu:d20vbG9nby5wbmc/samples/example.jpg
+t i.teste.com /i/_/w:300/wmu:d20vbG9nby5wbmc/wm:1:re:0.05:10/wms:40/samples/example.jpg
+t i.teste.com /i/_/w:300/wmu:d20vbG9nby5wbmc/wm:1:ch/wms:40/samples/earth.gif
+t i.teste.com /i/_/w:300/wmu:d20vbG9nby5wbmc/wm:1:ce/wmr:45/wmsh:3/samples/example.jpg
 t i.teste.com /i/_/w:300/mb:3000/samples/person.jpg
 t i.teste.com /i/_/raw:1/samples/example.jpg
 t i.teste.com /i/_/w:100/samples/bomb.png

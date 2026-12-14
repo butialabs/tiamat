@@ -724,6 +724,39 @@ async fn watermark_fails_closed_and_retries() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn watermark_from_url() {
+    use base64::Engine;
+    let b64 = |s: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(s);
+    let e = setup().await;
+    let get = async |o: &str| {
+        let p = format!("/i/_/w:200/{o}samples/example.jpg@png");
+        e.get("i.teste.com", &p, &[]).await
+    };
+    let logo = format!("wmu:{}/", b64("wm/logo.png"));
+    let plain = get("").await;
+    let with = get(&logo).await;
+    assert_eq!(with.status, 200, "{}", with.text());
+    assert_ne!(with.body, plain.body);
+    assert_ne!(with.h("etag"), plain.h("etag"));
+    let abs = get(&format!("wmu:{}/", b64("local:///wm/logo.png"))).await;
+    assert_eq!(abs.body, with.body);
+    assert_eq!(get(&format!("{logo}wmt:VGlhbWF0/")).await.body, with.body);
+    for o in [format!("wm:0/{logo}"), "wmt:VGlhbWF0/wm:0/".into()] {
+        assert_eq!(get(&o).await.body, plain.body, "{o}");
+    }
+    for (src, status) in [
+        ("wm/none.png", 404),
+        ("../Cargo.toml", 400),
+        ("https://evil.com/logo.png", 400),
+        ("samples/video.mp4", 422),
+        ("samples/bomb.png", 422),
+    ] {
+        let w = get(&format!("wmu:{}/", b64(src))).await;
+        assert_eq!(w.status, status, "{src}: {}", w.text());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn policy_change_changes_etag() {
     let e = setup().await;
     let a = e.get("i.ai.com", "/_/w:100/real.jpg", &[]).await;

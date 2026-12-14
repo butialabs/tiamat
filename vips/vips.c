@@ -300,6 +300,41 @@ int tm_composite(VipsImage *base, VipsImage *overlay, VipsImage **out, int x, in
   return vips_composite2(base, overlay, out, (VipsBlendMode)mode, "x", x, "y", y, NULL);
 }
 
+// vips_rotate premultiplies by itself.
+int tm_rotate(VipsImage *in, VipsImage **out, double angle) {
+  VipsImage *base = vips_image_new();
+  VipsImage **t = (VipsImage **)vips_object_local_array(VIPS_OBJECT(base), 2);
+  int r = tm_ensure_alpha(in, &t[0]) ||
+          vips_rotate(t[0], &t[1], angle, NULL) ||
+          vips_cast_uchar(t[1], out, NULL);
+  g_object_unref(base);
+  return r;
+}
+
+// Expects sRGB.
+int tm_shadow(VipsImage *in, VipsImage **out, double sigma) {
+  VipsImage *base = vips_image_new();
+  VipsImage **t = (VipsImage **)vips_object_local_array(VIPS_OBJECT(base), 8);
+  int pad = (int)(3 * sigma + 1);
+  int w = in->Xsize + 2 * pad, h = in->Ysize + 2 * pad;
+  int r = tm_ensure_alpha(in, &t[0]) ||
+          vips_embed(t[0], &t[1], pad, pad, w, h, NULL) ||
+          vips_extract_band(t[1], &t[2], t[1]->Bands - 1, NULL) ||
+          vips_gaussblur(t[2], &t[3], sigma, NULL) ||
+          vips_black(&t[4], w, h, "bands", 3, NULL) ||
+          vips_bandjoin2(t[4], t[3], &t[5], NULL) ||
+          vips_copy(t[5], &t[6], "interpretation", VIPS_INTERPRETATION_sRGB, NULL) ||
+          vips_composite2(t[6], t[1], &t[7], VIPS_BLEND_MODE_OVER, NULL) ||
+          vips_cast_uchar(t[7], out, NULL);
+  g_object_unref(base);
+  return r;
+}
+
+int tm_copy_memory(VipsImage *in, VipsImage **out) {
+  *out = vips_image_copy_memory(in);
+  return *out == NULL;
+}
+
 int tm_replicate(VipsImage *in, VipsImage **out, int across, int down) {
   return vips_replicate(in, out, across, down, NULL);
 }
