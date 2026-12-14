@@ -5,10 +5,7 @@ use super::{Error, invalid, path_unescape};
 #[derive(Debug, Clone)]
 pub enum Origin {
     Http(url::Url),
-    S3 {
-        bucket: String,
-        prefix: String,
-    },
+    S3 { bucket: String, prefix: String },
     Local,
 }
 
